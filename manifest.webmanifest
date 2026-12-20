@@ -1,0 +1,28 @@
+{
+  "name": "실시간 통역 자막",
+  "short_name": "통역 자막",
+  "description": "마이크로 들은 말이나 음성·영상 파일을 실시간 통역해 큰 자막과 번역 음성으로 보여 주는 앱",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "lang": "ko",
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        { "name": "audio", "accept": ["audio/*", "video/*", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac", ".webm", ".mp4"] }
+      ]
+    }
+  }
+}

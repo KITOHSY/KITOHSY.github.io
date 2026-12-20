@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d10">
 <meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <title>실시간 통역 자막</title>
-<meta name="description" content="휴대폰 마이크로 들은 말을 Gemini Live Translate로 실시간 통역해 큰 자막과 번역 음성으로 보여 주는 웹앱">
+<meta name="description" content="마이크로 들은 말이나 음성·영상 파일을 Gemini Live Translate 또는 내 GPU의 SeamlessStreaming으로 실시간 통역해 큰 자막과 번역 음성(파일)으로 내주는 웹앱">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0d10'/%3E%3Crect x='12' y='38' width='40' height='6' rx='3' fill='%23f4f6f8'/%3E%3Crect x='18' y='48' width='28' height='4' rx='2' fill='%238fb8ff'/%3E%3Ccircle cx='32' cy='22' r='7' fill='%23ff4d4f'/%3E%3C/svg%3E">
 <style>
 /* VOICE  조용하고 실용적인 통역 부스 화면. 밤에도 눈부시지 않게.
@@ -25,6 +27,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:2px solid var(--src);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -44,6 +47,8 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 <header class="top">
   <div class="pill" id="status"><span class="dot"></span><span id="statusText">대기 중</span></div>
   <div class="sp"></div>
+  <button class="icon" id="installBtn" aria-label="앱으로 설치" title="앱으로 설치" hidden><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11.5l3 3 3-3M10.5 18.5h3"/></svg></button>
+  <button class="icon" id="fileBtn" aria-label="파일 통역"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6M9.5 13.5L12 11l2.5 2.5"/></svg></button>
   <button class="icon" id="histBtn" aria-label="기록"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
   <button class="icon" id="fullBtn" aria-label="전체 화면"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   <button class="icon" id="setBtn" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
@@ -64,7 +69,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 <main class="stage" id="stage" aria-live="polite">
   <div class="msg info" id="msg"></div>
   <div class="prev" id="prev"></div>
-  <div class="cur idle" id="cur">시작을 누르고 말해 보세요</div>
+  <div class="cur idle" id="cur">시작을 누르고 말하거나, 파일을 넣어 보세요</div>
   <div class="src" id="src"></div>
 </main>
 <div class="meter" aria-hidden="true"><i id="meter"></i></div>
@@ -120,7 +125,14 @@ details{margin-top:14px}summary{font-size:15px;color:#aab1bb;min-height:44px;dis
 <section class="sheet" id="setSheet" role="dialog" aria-label="설정">
   <div class="grab"></div>
   <h2>설정 <button id="setClose">닫기</button></h2>
-  <label class="f"><span>Gemini API 키</span>
+  <label class="f"><span>번역 엔진</span>
+    <select id="engine"><option value="gemini">Gemini Live Translate (클라우드 · API 키)</option><option value="seamless">SeamlessStreaming (내 GPU 서버)</option></select>
+  </label>
+  <label class="f" id="serverRow"><span>Seamless 서버 주소</span>
+    <input type="text" id="server" spellcheck="false" autocomplete="off" placeholder="비우면 이 페이지를 연 서버 (/ws)">
+    <p class="note">seamless_server.py가 내려준 주소로 이 페이지를 열었으면 비워 둬. 다른 곳에서 열었으면 wss://…/ws 주소를 넣어.</p>
+  </label>
+  <label class="f" id="keyRow"><span>Gemini API 키</span>
     <div class="row"><input type="password" id="key" autocomplete="off" spellcheck="false" placeholder="AIza…"><button class="small" id="keyShow" type="button">보기</button></div>
     <p class="note">키는 이 브라우저에만 저장되고 Google API로만 보내져. 발급: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></p>
   </label>
@@ -130,7 +142,7 @@ details{margin-top:14px}summary{font-size:15px;color:#aab1bb;min-height:44px;dis
   <label class="f"><span>자막 크기 <b id="fsVal"></b></span><input type="range" id="fs" min="24" max="72" step="2"></label>
   <label class="tog">원문도 함께 표시<input type="checkbox" id="showSrc"></label>
   <label class="tog"><span>에코 제거<em>스피커로 번역 음성을 들을 때 켜 둬</em></span><input type="checkbox" id="aec"></label>
-  <label class="f" style="margin-top:16px"><span>용어집·말투 지시 (선택)</span>
+  <label class="f" style="margin-top:16px" id="instrRow"><span>용어집·말투 지시 (선택, Gemini 전용)</span>
     <textarea id="instr" placeholder="예: '학사'는 academic affairs로 번역. 존댓말 유지."></textarea></label>
   <details><summary>고급</summary>
     <label class="f"><span>모델</span><input type="text" id="model" spellcheck="false"></label>
@@ -144,6 +156,35 @@ details{margin-top:14px}summary{font-size:15px;color:#aab1bb;min-height:44px;dis
   <h2>기록 <span><button id="histCopy">복사</button> <button id="histClear">지우기</button> <button id="histClose">닫기</button></span></h2>
   <ul class="hist" id="histList"></ul>
   <p class="empty" id="histEmpty">아직 확정된 문장이 없어.</p>
+</section>
+
+<style>
+.drop{position:fixed;inset:12px;z-index:9;display:none;place-items:center;border:2px dashed var(--src);border-radius:20px;
+  background:rgba(11,13,16,.9);text-align:center;font-size:22px;font-weight:700;padding:24px;pointer-events:none}
+.drop.on{display:grid}
+.drop small{display:block;font-size:14px;font-weight:500;color:var(--dim);margin-top:8px}
+.jname{font-size:17px;font-weight:700;margin:0 0 4px;overflow-wrap:anywhere}
+.pbar{height:8px;border-radius:4px;background:#232830;overflow:hidden;margin:14px 0 8px}
+.pbar i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s linear}
+.jstat{font-size:14px;line-height:1.5;color:#c9ced6;margin:0 0 14px;font-variant-numeric:tabular-nums}
+.jstat.jerr{color:#ffb4b4}
+.dl{display:grid;gap:8px;margin-top:14px}
+.dl button{min-height:52px;border-radius:12px;border:1px solid var(--line);background:#1b2028;font-size:15px;font-weight:600;
+  text-align:left;padding:6px 14px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.dl button span{color:#8f97a3;font-size:12px;font-weight:400;overflow-wrap:anywhere}
+button:disabled{opacity:.4;cursor:not-allowed}
+</style>
+<div class="drop" id="drop" aria-hidden="true"><div>여기에 놓으면 파일 통역을 시작해요<small>mp3 · wav · m4a · mp4 · ogg · flac</small></div></div>
+<input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.ogg,.flac,.webm,.aac" hidden>
+<section class="sheet" id="jobSheet" role="dialog" aria-label="파일 통역">
+  <div class="grab"></div>
+  <h2>파일 통역 <button id="jobClose">닫기</button></h2>
+  <p class="jname" id="jobName">음성·영상 파일을 고르거나 화면에 끌어다 놓아 줘</p>
+  <p class="note" id="jobInfo">지금 설정된 엔진과 번역 방향으로 통역해. 결과는 통역 음성(WAV), 자막(SRT), 기록(TXT)으로 내려받을 수 있어.</p>
+  <div class="pbar"><i id="jobBar"></i></div>
+  <p class="jstat" id="jobStat"></p>
+  <div class="row"><button class="small" id="jobCancel" hidden>중단하고 여기까지 저장</button><button class="small" id="jobPick">파일 고르기</button></div>
+  <div class="dl" id="jobFiles"></div>
 </section>
 
 <script>
@@ -163,8 +204,11 @@ const store = {
 const cfg = {
   key: store.get("key", ""), langA: store.get("langA", "ko"), langB: store.get("langB", "en"), target: store.get("target", "en"),
   fs: store.get("fs", 40), showSrc: store.get("showSrc", true), voice: store.get("voice", true), aec: store.get("aec", true),
-  instr: store.get("instr", ""), model: store.get("model", "gemini-4-live-translate"), echo: store.get("echo", false)
+  instr: store.get("instr", ""), model: store.get("model", "gemini-4-live-translate"), echo: store.get("echo", false),
+  engine: store.get("engine", "gemini"), server: store.get("server", "")
 };
+const isSeamless = () => cfg.engine === "seamless";
+const seamlessUrl = () => cfg.server.trim() || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
 const save = k => store.set(k, cfg[k]);
 
 /* ── 자막: 델타를 이어 붙이고, 1.8초 조용하면 문장 확정 ── */
@@ -195,7 +239,7 @@ function render() {
   $("#prev").textContent = capDst.prev;
   const cur = $("#cur");
   if (capDst.cur) { cur.textContent = capDst.cur; cur.className = "cur"; }
-  else { cur.textContent = S.running ? "듣고 있어요…" : "시작을 누르고 말해 보세요"; cur.className = "cur idle"; }
+  else { cur.textContent = S.running ? "듣고 있어요…" : J.active ? "파일을 통역하는 중…" : "시작을 누르고 말하거나, 파일을 넣어 보세요"; cur.className = "cur idle"; }
   $("#src").textContent = cfg.showSrc ? capSrc.cur : "";
 }
 function logLine(kind, text) {
@@ -213,7 +257,7 @@ setInterval(() => {
 
 /* ── 서버 메시지 처리 ── */
 function onServerContent(sc) {
-  for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && p.inlineData.data) play(p.inlineData.data);
+  for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && p.inlineData.data) play(p.inlineData.data, p.inlineData.mimeType);
   const it = sc.inputTranscription, ot = sc.outputTranscription;
   if (it) { if (it.text) capSrc.add(it.text); if (it.finished) logLine("s", capSrc.finish()); S.dirty = true; }
   if (ot) { if (ot.text) capDst.add(ot.text); if (ot.finished) logLine("d", capDst.finish()); S.dirty = true; }
@@ -223,7 +267,7 @@ async function onWsMessage(ev) {
   if (txt instanceof ArrayBuffer) txt = new TextDecoder().decode(txt);
   else if (typeof Blob !== "undefined" && txt instanceof Blob) txt = await txt.text();
   let m; try { m = JSON.parse(txt); } catch { return; }
-  if (m.setupComplete) { S.ready = true; S.since = Date.now(); setStatus("live", "통역 중 · → " + langName(cfg.target)); showMsg(""); }
+  if (m.setupComplete) { S.ready = true; S.since = Date.now(); setStatus("live", "통역 중 · → " + langName(cfg.target) + (isSeamless() ? " · Seamless" : "")); showMsg(""); }
   if (m.serverContent) onServerContent(m.serverContent);
   if (m.goAway) reconnect(0); // 서버가 곧 끊는다고 예고 → 바로 새 연결
   if (m.error) showMsg("API 오류: " + (m.error.message || JSON.stringify(m.error)));
@@ -241,7 +285,7 @@ function connect() {
   clearTimeout(S.retry);
   if (S.ws) { S.ws.onclose = null; try { S.ws.close(1000); } catch {} }
   S.ready = false; setStatus("wait", "연결 중…");
-  const ws = new WebSocket(ENDPOINT + "?key=" + encodeURIComponent(cfg.key));
+  const ws = new WebSocket(isSeamless() ? seamlessUrl() : ENDPOINT + "?key=" + encodeURIComponent(cfg.key)); // 키는 Gemini로만 보낸다
   ws.binaryType = "arraybuffer"; S.ws = ws; window.__lt.connects++;
   ws.onopen = () => { const m = setupMessage(); window.__lt.lastSetup = m; ws.send(JSON.stringify(m)); };
   ws.onmessage = onWsMessage;
@@ -256,7 +300,12 @@ function connect() {
     }
     if (S.since && Date.now() - S.since > 15000) S.fails = 0;
     S.fails++; S.since = 0;
-    if (S.fails >= 6) { stop(); setStatus("err", "연결 실패"); showMsg("연결이 계속 끊겨서 멈췄어. 네트워크를 확인하고 다시 시작해 줘."); return; }
+    if (S.fails >= 6) {
+      stop(); setStatus("err", "연결 실패");
+      showMsg(isSeamless() ? "Seamless 서버에 연결이 안 돼. seamless_server.py가 켜져 있는지, 서버 주소가 맞는지 확인해 줘."
+                           : "연결이 계속 끊겨서 멈췄어. 네트워크를 확인하고 다시 시작해 줘.");
+      return;
+    }
     const wait = Math.min(30, 2 ** (S.fails - 1));
     setStatus("wait", wait + "초 뒤 다시 연결");
     reconnect(wait * 1000);
@@ -298,11 +347,12 @@ async function openMic() {
 }
 
 /* ── 번역 음성: 24kHz PCM16 조각을 이어서 예약 재생 ── */
-function play(data) {
+function play(data, mime) {
   if (!S.outCtx) return;
+  const rate = +((/rate=(\d+)/.exec(mime || "") || [])[1]) || OUT_RATE; // Gemini 24kHz, Seamless 16kHz
   const bin = atob(data), n = bin.length >> 1, u8 = new Uint8Array(n * 2);
   for (let i = 0; i < n * 2; i++) u8[i] = bin.charCodeAt(i);
-  const pcm = new Int16Array(u8.buffer), buf = S.outCtx.createBuffer(1, n, OUT_RATE), ch = buf.getChannelData(0);
+  const pcm = new Int16Array(u8.buffer), buf = S.outCtx.createBuffer(1, n, rate), ch = buf.getChannelData(0);
   for (let i = 0; i < n; i++) ch[i] = pcm[i] / 32768;
   const node = S.outCtx.createBufferSource(); node.buffer = buf; node.connect(S.gain);
   const now = S.outCtx.currentTime;
@@ -313,7 +363,9 @@ function play(data) {
 /* ── 시작/정지 ── */
 async function start() {
   if (!window.isSecureContext) { showMsg("https 주소에서 열어야 마이크를 쓸 수 있어 (GitHub Pages 등)."); return; }
-  if (!cfg.key.trim()) { openSheet("#setSheet"); $("#key").focus(); showMsg("먼저 설정에서 Gemini API 키를 넣어 줘.", true); return; }
+  if (!isSeamless() && !cfg.key.trim()) { openSheet("#setSheet"); $("#key").focus(); showMsg("먼저 설정에서 Gemini API 키를 넣어 줘.", true); return; }
+  if (isSeamless() && !cfg.server.trim() && !/^https?:$/.test(location.protocol)) { openSheet("#setSheet"); showMsg("설정에서 Seamless 서버 주소를 넣어 줘.", true); return; }
+  if (isSeamless() && location.protocol === "https:" && /^ws:\/\//i.test(seamlessUrl())) { showMsg("https 페이지에서는 wss:// 서버 주소만 쓸 수 있어."); return; }
   if (!window.AudioWorkletNode) { showMsg("이 브라우저는 AudioWorklet을 지원하지 않아. 최신 크롬으로 열어 줘."); return; }
   S.running = true; S.fails = 0; $("#goBtn").textContent = "정지"; $("#goBtn").classList.add("on");
   setStatus("wait", "마이크 준비 중…"); showMsg(""); S.dirty = true;
@@ -344,14 +396,273 @@ document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState === "hidden") S.wake = null; // 화면이 꺼지면 잠금이 풀리므로 다음에 다시 요청
 });
 
+/* ── 파일 통역: 음성·영상 파일 → 통역 음성 WAV + 자막 SRT + 기록 TXT ──
+   Seamless는 서버가 알려 주는 처리 위치에 맞춰 GPU 속도만큼 빠르게, Gemini는 실시간 속도로 보낸다.
+   번역 음성은 '실시간으로 들었을 시점'(원본 기준)에 놓여서 원본과 싱크가 맞는다. */
+const TAIL = 4; // 파일 끝에 붙이는 무음(초): 마지막 문장까지 통역되도록
+const J = { active: false, result: false };
+let ticker = null, lastProg = 0;
+
+const mmss = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : String(m).padStart(2, "0")) + ":" + String(s).padStart(2, "0"); };
+const jobStat = (t, err) => { $("#jobStat").textContent = t; $("#jobStat").className = "jstat" + (err ? " jerr" : ""); };
+const bar = pct => { $("#jobBar").style.width = Math.max(0, Math.min(100, pct)) + "%"; };
+const jobNow = () => J.serverMs !== null ? J.serverMs / 1000 : J.fed / IN_RATE; // 원본 기준 지금 위치(초)
+const fedMs = () => J.fed / (IN_RATE / 1000);
+const jobPos = () => J.fast ? J.processedMs / 1000 : J.fed / IN_RATE; // 지금 처리 중인 위치 (끊긴 지점 기록용)
+
+function lockUi(on) {
+  for (const id of ["#goBtn", "#langBtn", "#engine"]) $(id).disabled = on;
+  $("#jobCancel").hidden = !on; $("#jobPick").hidden = on;
+}
+function resample(x, from, to) { // 선형 보간 (브라우저가 16kHz로 못 풀어 준 경우에만 씀)
+  const n = Math.floor(x.length * to / from), y = new Float32Array(n), r = from / to;
+  for (let i = 0; i < n; i++) { const p = i * r, k = Math.floor(p), f = p - k; y[i] = (x[k] || 0) * (1 - f) + (x[k + 1] || 0) * f; }
+  return y;
+}
+async function decodeFile(file) {
+  const ac = new OfflineAudioContext(1, 1, IN_RATE); // 브라우저가 16kHz로 바꿔서 풀어 준다 (mp3·wav·m4a·mp4·ogg…)
+  const audio = await ac.decodeAudioData(await file.arrayBuffer());
+  const n = audio.length, chs = audio.numberOfChannels, mono = new Float32Array(n);
+  for (let c = 0; c < chs; c++) { const d = audio.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / chs; }
+  const x = audio.sampleRate === IN_RATE ? mono : resample(mono, audio.sampleRate, IN_RATE);
+  const out = new Int16Array(x.length + TAIL * IN_RATE);
+  for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); out[i] = v < 0 ? v * 32768 : v * 32767; }
+  return { pcm: out, seconds: x.length / IN_RATE };
+}
+
+async function startJob(file) {
+  if (J.active) { openSheet("#jobSheet"); return; }
+  if (!isSeamless() && !cfg.key.trim()) { openSheet("#setSheet"); showMsg("파일 통역도 Gemini면 설정에서 API 키를 먼저 넣어 줘.", true); return; }
+  if (S.running) stop();
+  Object.assign(J, { active: true, cancelled: false, result: false, error: "", note: "", stem: file.name.replace(/\.[^.]+$/, "") || "audio",
+    fast: isSeamless(), target: cfg.target, pcm: null, total: 0, pos: 0, fed: 0, ws: null, ready: false, paceBase: null,
+    serverMs: null, processedMs: 0, baseMs: 0, outRate: isSeamless() ? IN_RATE : OUT_RATE, pieces: [], head: 0,
+    segs: { s: [], d: [] }, open: {}, gaps: [], lastOut: 0, endAt: 0, fails: 0, since: 0, startedAt: performance.now() });
+  $("#jobFiles").textContent = ""; $("#jobName").textContent = file.name; $("#jobInfo").textContent = ""; bar(0);
+  jobStat("파일 읽는 중…"); openSheet("#jobSheet"); lockUi(true); setStatus("wait", "파일 읽는 중…"); S.dirty = true;
+  try { const d = await decodeFile(file); J.pcm = d.pcm; J.total = d.seconds; }
+  catch {
+    J.active = false; lockUi(false); setStatus("err", "파일 오류");
+    jobStat("이 파일의 음성 형식은 브라우저가 못 읽어 (예: Apple Lossless로 녹음한 m4a). mp3·wav로 바꾸거나 PC 앱(--input)으로 돌려 줘.", true); return;
+  }
+  if (!J.active) return; // 읽는 동안 취소함
+  $("#jobInfo").textContent = `${mmss(J.total)} 분량 · → ${langName(J.target)} · ` + (J.fast
+    ? "SeamlessStreaming: GPU가 되는 만큼 빠르게" : `Gemini: 실시간 속도라 약 ${mmss(J.total + TAIL)} 걸려. 이 페이지를 열어 둬.`);
+  J.startedAt = performance.now();
+  try { if (!S.wake) S.wake = await navigator.wakeLock.request("screen"); } catch {}
+  ticker = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),50)"], { type: "text/javascript" })));
+  ticker.onmessage = pumpTick; // 탭이 뒤로 가도 느려지지 않는 타이머
+  jobConnect();
+}
+
+function jobConnect() {
+  if (!J.active) return;
+  J.ready = false;
+  const ws = new WebSocket(J.fast ? seamlessUrl() : ENDPOINT + "?key=" + encodeURIComponent(cfg.key)); // 키는 Gemini로만
+  ws.binaryType = "arraybuffer"; J.ws = ws;
+  ws.onopen = () => { const m = setupMessage(); if (J.fast) m.setup.keepAllAudio = true; ws.send(JSON.stringify(m)); };
+  ws.onmessage = jobMessage;
+  ws.onclose = ev => {
+    if (J.ws !== ws || !J.active) return;
+    if (J.ready) J.gaps.push(jobPos());
+    J.ready = false;
+    const reason = ev.reason || "";
+    if ([1007, 1008].includes(ev.code) || /api key|permission|not found|unauthenticated|invalid|unsupported/i.test(reason)) {
+      J.error = "연결이 거부됐어: " + (reason || "코드 " + ev.code); finishJob(); return;
+    }
+    if (J.since && Date.now() - J.since > 15000) J.fails = 0;
+    if (++J.fails >= 6) { J.error = J.fast ? "Seamless 서버에 연결이 안 돼." : "연결이 계속 끊겨서 멈췄어."; finishJob(); return; }
+    const wait = Math.min(30, 2 ** (J.fails - 1));
+    J.note = `연결 끊김 → ${wait}초 뒤 다시 붙어서 이어 보냄`;
+    setTimeout(jobConnect, wait * 1000);
+  };
+}
+
+async function jobMessage(ev) {
+  let txt = ev.data;
+  if (txt instanceof ArrayBuffer) txt = new TextDecoder().decode(txt);
+  else if (typeof Blob !== "undefined" && txt instanceof Blob) txt = await txt.text();
+  let m; try { m = JSON.parse(txt); } catch { return; }
+  if (!J.active) return;
+  if (m.setupComplete) { // 서버는 연결마다 0부터 센다 → 이어 보내는 위치를 기준점으로
+    J.ready = true; J.since = Date.now(); J.paceBase = null; J.note = ""; J.baseMs = fedMs(); J.processedMs = J.baseMs;
+  }
+  if (typeof m.sourceMs === "number") J.serverMs = J.baseMs + m.sourceMs;
+  if (m.progress && typeof m.progress.processedMs === "number") { J.processedMs = J.baseMs + m.progress.processedMs; pumpTick(); }
+  const sc = m.serverContent;
+  if (sc) {
+    for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && p.inlineData.data) jobAudio(p.inlineData.data, p.inlineData.mimeType);
+    const it = sc.inputTranscription, ot = sc.outputTranscription;
+    if (it) { jobText("s", it.text || "", !!it.finished); if (it.text) capSrc.add(it.text); if (it.finished) logLine("s", capSrc.finish()); S.dirty = true; }
+    if (ot) { jobText("d", ot.text || "", !!ot.finished); if (ot.text) capDst.add(ot.text); if (ot.finished) logLine("d", capDst.finish()); S.dirty = true; }
+  }
+  if (m.goAway) { // 서버가 곧 끊는다고 예고 → 보내던 위치부터 새 연결로
+    if (J.ready) J.gaps.push(jobPos());
+    const old = J.ws; J.ws = null; J.ready = false; try { old.close(1000); } catch {}
+    jobConnect();
+  }
+  if (m.error) J.note = "서버 오류: " + (m.error.message || "");
+}
+
+function jobAudio(data, mime) { // 앞 소리가 끝나기 전이면 그 뒤에 이어 붙인다 (실시간으로 듣는 것과 같게)
+  const rate = +((/rate=(\d+)/.exec(mime || "") || [])[1]) || J.outRate;
+  if (!J.pieces.length) J.outRate = rate;
+  const bin = atob(data), n = bin.length >> 1, u8 = new Uint8Array(n * 2);
+  for (let i = 0; i < n * 2; i++) u8[i] = bin.charCodeAt(i);
+  const start = Math.max(J.head, Math.round(jobNow() * J.outRate));
+  J.pieces.push([start, new Int16Array(u8.buffer)]); J.head = start + n; J.lastOut = performance.now();
+}
+function jobText(k, delta, final) {
+  const t = jobNow(); let seg = J.open[k];
+  if (seg && delta && t - seg[1] > 2) { jobClose(k); seg = null; } // 2초 넘게 끊겼다 다시 오면 새 문장
+  if (delta) {
+    if (!seg) seg = J.open[k] = [t, t, ""];
+    if (/[.!?]$/.test(seg[2]) && !/^\s/.test(delta)) delta = " " + delta;
+    seg[1] = t; seg[2] += delta; J.lastOut = performance.now();
+  }
+  if (final) jobClose(k);
+}
+function jobClose(k) { const s = J.open[k]; delete J.open[k]; if (s && s[2].trim()) J.segs[k].push([s[0], s[1], s[2].trim()]); }
+
+function sendChunk(ws) {
+  const piece = J.pcm.subarray(J.pos, J.pos + CHUNK); J.pos += piece.length; J.fed += piece.length;
+  ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: "audio/pcm;rate=" + IN_RATE,
+    data: b64(new Uint8Array(piece.buffer, piece.byteOffset, piece.byteLength)) } } }));
+}
+function pumpTick() {
+  if (!J.active || !J.pcm) return;
+  const ws = J.ws, data = J.pcm, t = performance.now();
+  if (J.ready && ws && ws.readyState === 1) {
+    if (J.fast) { // 서버가 처리한 위치보다 5초 넘게 앞서 보내지 않는다 (연결이 끊겨도 잃는 양이 적게)
+      while (J.pos < data.length && fedMs() - J.processedMs < 5000 && ws.bufferedAmount < 4e6) sendChunk(ws);
+    } else { // 실시간 속도 (재연결 뒤에는 그 시점부터 다시 실시간)
+      if (J.paceBase === null) J.paceBase = t - fedMs();
+      while (J.pos < data.length && fedMs() <= t - J.paceBase) sendChunk(ws);
+    }
+  }
+  if (t - lastProg > 250) { lastProg = t; jobProgress(); }
+  if (J.pos >= data.length) { // 다 보냈으면 남은 통역이 다 올 때까지 기다렸다 끝낸다
+    if (!J.endAt) J.endAt = t;
+    const idle = t - Math.max(J.lastOut, J.endAt), caught = !J.fast || fedMs() - J.processedMs < 400;
+    if ((caught && idle > (J.fast ? 1500 : 4000)) || t - J.endAt > 90000) finishJob();
+  }
+}
+function jobProgress() {
+  const done = Math.min(J.total, J.fast ? J.processedMs / 1000 : J.fed / IN_RATE), pct = J.total ? done / J.total * 100 : 0;
+  const el = (performance.now() - J.startedAt) / 1000;
+  bar(pct);
+  jobStat((J.pos >= J.pcm.length ? "파일 끝 — 남은 통역을 마저 받는 중…"
+    : `${pct.toFixed(0)}% · ${mmss(done)} / ${mmss(J.total)} · ${(done / Math.max(el, 0.001)).toFixed(1)}배속`) + (J.note ? " · " + J.note : ""));
+  setStatus(J.ready ? "live" : "wait", "파일 통역 " + pct.toFixed(0) + "%");
+}
+
+function finishJob() {
+  if (!J.active) return;
+  J.active = false;
+  if (ticker) { ticker.terminate(); ticker = null; }
+  if (J.ws) { const ws = J.ws; J.ws = null; ws.onclose = null; try { ws.close(1000); } catch {} }
+  jobClose("s"); jobClose("d");
+  logLine("s", capSrc.finish()); logLine("d", capDst.finish()); S.dirty = true;
+  if (S.wake && !S.running) { S.wake.release().catch(() => {}); S.wake = null; }
+  lockUi(false);
+  if (!J.pcm) { jobStat("취소했어."); setStatus("", "대기 중"); return; }
+  buildResults();
+}
+
+function wavBlob(pcm, rate) {
+  const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, pcm.length * 2, true);
+  new Int16Array(buf, 44).set(pcm);
+  return new Blob([buf], { type: "audio/wav" });
+}
+function mixTrack(track, rate) { // 원음 30% + 통역
+  const out = new Int16Array(track.length), src = J.pcm, r = IN_RATE / rate;
+  for (let i = 0; i < out.length; i++) {
+    const p = i * r, k = Math.floor(p), f = p - k;
+    const o = k < src.length ? src[k] * (1 - f) + (k + 1 < src.length ? src[k + 1] : 0) * f : 0;
+    const val = track[i] + o * 0.3; out[i] = val > 32767 ? 32767 : val < -32768 ? -32768 : val;
+  }
+  return out;
+}
+const textBlob = s => new Blob([s], { type: "text/plain;charset=utf-8" });
+const srtTime = t => { const ms = Math.round(Math.max(t, 0) * 1000);
+  return [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(x => String(x).padStart(2, "0")).join(":")
+    + "," + String(ms % 1000).padStart(3, "0"); };
+function srt(segs) {
+  return segs.map(([s, last, text], i) => {
+    let end = Math.max(last + 1.5, s + 1);
+    if (i + 1 < segs.length) end = Math.min(end, segs[i + 1][0] - 0.05);
+    return `${i + 1}\n${srtTime(s)} --> ${srtTime(Math.max(end, s + 0.3))}\n${text}\n`;
+  }).join("\n");
+}
+function transcript() {
+  const rows = J.segs.s.map(([s, , t]) => [s, "원문", t]).concat(J.segs.d.map(([s, , t]) => [s, "번역", t]),
+    J.gaps.map(g => [g, "안내", "(연결이 끊겼다 다시 붙음 — 이 부근이 조금 빠졌을 수 있음)"]));
+  return rows.sort((a, b) => a[0] - b[0]).map(([s, k, t]) => `[${mmss(s)}] ${k}: ${t}`).join("\n") + "\n";
+}
+function buildResults() {
+  const rate = J.outRate; let n = Math.round((J.total + TAIL) * rate);
+  for (const [s, p] of J.pieces) n = Math.max(n, s + p.length);
+  const track = new Int16Array(n);
+  for (const [s, p] of J.pieces) track.set(p, s);
+  const el = (performance.now() - J.startedAt) / 1000, stem = `${J.stem}.${J.target}`;
+  const items = [["통역 음성", stem + ".wav", () => wavBlob(track, rate)],
+    ["원음 + 통역 (통역 방송처럼)", stem + ".mix.wav", () => wavBlob(mixTrack(track, rate), rate)],
+    ["번역 자막", stem + ".srt", () => textBlob(srt(J.segs.d))]];
+  if (J.segs.s.length) items.push(["원문 자막", stem + ".원문.srt", () => textBlob(srt(J.segs.s))]);
+  items.push(["원문·번역 기록", stem + ".txt", () => textBlob(transcript())]);
+  const box = $("#jobFiles"); box.textContent = "";
+  for (const [label, name, make] of items) {
+    const b = document.createElement("button"), em = document.createElement("span");
+    b.type = "button"; b.dataset.file = name; em.textContent = name;
+    b.append(document.createTextNode(label + " 내려받기"), em);
+    b.onclick = () => {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(make()); a.download = name;
+      document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    };
+    box.append(b);
+  }
+  J.result = true;
+  const done = Math.min(J.total, J.fast ? J.processedMs / 1000 : J.fed / IN_RATE);
+  bar(J.cancelled || J.error ? done / Math.max(J.total, 0.001) * 100 : 100);
+  jobStat((J.error ? J.error + " — 여기까지 저장했어. " : J.cancelled ? "중간에 멈춤 — 여기까지 저장했어. " : "끝! ")
+    + `${mmss(J.total)} 분량을 ${mmss(el)}에 처리 · 번역 문장 ${J.segs.d.length}개` + (J.gaps.length ? ` · 재연결 ${J.gaps.length}회` : ""), !!J.error);
+  setStatus(J.error ? "err" : "", J.error ? "파일 통역 오류" : "파일 통역 끝");
+}
+
+$("#fileBtn").onclick = () => (J.active || J.result) ? openSheet("#jobSheet") : $("#fileInput").click();
+$("#jobPick").onclick = () => $("#fileInput").click();
+$("#fileInput").onchange = () => { const f = $("#fileInput").files[0]; $("#fileInput").value = ""; if (f) startJob(f); };
+$("#jobCancel").onclick = () => { J.cancelled = true; if (J.pcm) finishJob(); else { J.active = false; lockUi(false); jobStat("취소했어."); setStatus("", "대기 중"); } };
+$("#jobClose").onclick = closeSheets;
+let dragDepth = 0;
+const hasFiles = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+document.addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $("#drop").classList.add("on"); });
+document.addEventListener("dragover", e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+document.addEventListener("dragleave", e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $("#drop").classList.remove("on"); } });
+document.addEventListener("drop", e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; $("#drop").classList.remove("on"); // 브라우저가 파일을 그냥 열어 버리지 않게
+  const f = e.dataTransfer.files[0]; if (f) startJob(f);
+});
+window.addEventListener("beforeunload", e => { if (J.active) { e.preventDefault(); e.returnValue = ""; } });
+
 /* ── 화면 조작 ── */
 function applyLang() { $("#langText").textContent = "→ " + langName(cfg.target); }
 function applyFs() { document.documentElement.style.setProperty("--fs", cfg.fs + "px"); $("#fsVal").textContent = cfg.fs + "px"; }
 function applyVoice() { $("#voiceBtn").setAttribute("aria-pressed", String(cfg.voice)); if (S.gain) S.gain.gain.value = cfg.voice ? 1 : 0; }
 function retarget() { if (S.running) connect(); else setStatus("", "대기 중"); }
+function applyEngine() {
+  $("#keyRow").style.display = $("#instrRow").style.display = isSeamless() ? "none" : "";
+  $("#serverRow").style.display = isSeamless() ? "" : "none";
+}
 
 function openSheet(id) { $("#scrim").classList.add("open"); $(id).classList.add("open"); if (id === "#histSheet") renderHist(); }
-function closeSheets() { for (const s of ["#scrim", "#setSheet", "#histSheet"]) $(s).classList.remove("open"); }
+function closeSheets() { for (const s of ["#scrim", "#setSheet", "#histSheet", "#jobSheet"]) $(s).classList.remove("open"); }
 function renderHist() {
   const ul = $("#histList"); ul.textContent = "";
   for (const h of history.slice(-120)) {
@@ -364,7 +675,8 @@ function renderHist() {
 for (const sel of ["#langA", "#langB"]) for (const [c, n] of LANGS) { const o = document.createElement("option"); o.value = c; o.textContent = n; $(sel).append(o); }
 $("#key").value = cfg.key; $("#langA").value = cfg.langA; $("#langB").value = cfg.langB; $("#fs").value = cfg.fs;
 $("#showSrc").checked = cfg.showSrc; $("#aec").checked = cfg.aec; $("#instr").value = cfg.instr; $("#model").value = cfg.model; $("#echo").checked = cfg.echo;
-applyLang(); applyFs(); applyVoice(); render();
+$("#engine").value = cfg.engine; $("#server").value = cfg.server;
+applyLang(); applyFs(); applyVoice(); applyEngine(); render();
 
 $("#goBtn").onclick = () => S.running ? stop() : start();
 $("#langBtn").onclick = () => { cfg.target = cfg.target === cfg.langB ? cfg.langA : cfg.langB; save("target"); applyLang(); retarget(); };
@@ -386,12 +698,38 @@ $("#aec").onchange = () => { cfg.aec = $("#aec").checked; save("aec"); if (S.run
 $("#instr").onchange = () => { cfg.instr = $("#instr").value; save("instr"); if (S.running) connect(); };
 $("#model").onchange = () => { cfg.model = $("#model").value.trim() || "gemini-4-live-translate"; $("#model").value = cfg.model; save("model"); if (S.running) connect(); };
 $("#echo").onchange = () => { cfg.echo = $("#echo").checked; save("echo"); if (S.running) connect(); };
+$("#engine").onchange = () => { cfg.engine = $("#engine").value; save("engine"); applyEngine(); showMsg(""); if (S.running) connect(); };
+$("#server").onchange = () => { cfg.server = $("#server").value.trim(); $("#server").value = cfg.server; save("server"); if (S.running && isSeamless()) connect(); };
 $("#histCopy").onclick = () => {
   const text = history.map(h => `[${h.t}] ${h.k === "s" ? "원문" : "번역"}: ${h.x}`).join("\n");
   navigator.clipboard.writeText(text).then(() => { $("#histCopy").textContent = "복사됨"; setTimeout(() => $("#histCopy").textContent = "복사", 1500); }).catch(() => {});
 };
 $("#histClear").onclick = () => { history = []; store.set("history", history); renderHist(); };
-if (!cfg.key) showMsg("처음이면 오른쪽 위 설정에서 Gemini API 키를 넣고 시작을 눌러 줘.", true);
+if (!cfg.key && !isSeamless()) showMsg("처음이면 오른쪽 위 설정에서 Gemini API 키를 넣고 시작을 눌러 줘.", true);
+
+/* ── 앱으로 설치 (안드로이드 크롬: 앱 서랍에 아이콘, 주소창 없는 전체 화면) ── */
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; $("#installBtn").hidden = false; });
+window.addEventListener("appinstalled", () => { installEvt = null; $("#installBtn").hidden = true; });
+$("#installBtn").onclick = async () => {
+  const evt = installEvt; installEvt = null; $("#installBtn").hidden = true;
+  if (evt) { try { await evt.prompt(); } catch {} }
+};
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+/* ── 다른 앱(녹음기·파일 앱)에서 '공유'로 보낸 파일 → 바로 파일 통역 ── */
+if (/[?&]shared=1/.test(location.search)) {
+  window.history.replaceState(null, "", location.pathname); // 이 스크립트 안의 history는 자막 기록 변수라 window.를 붙임
+  (async () => {
+    try {
+      const cache = await caches.open("lt-share"), res = await cache.match("./shared-file");
+      if (!res) return;
+      await cache.delete("./shared-file");
+      const name = decodeURIComponent(res.headers.get("X-File-Name") || "shared-audio");
+      startJob(new File([await res.blob()], name, { type: res.headers.get("Content-Type") || "" }));
+    } catch {}
+  })();
+}
 }
 </script>
 </body>
